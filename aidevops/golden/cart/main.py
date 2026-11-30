@@ -17,7 +17,7 @@ class Item(BaseModel):
 def discount_for(total: float) -> float:
     """10% off orders of 5000 or more."""
     if total >= 5000:
-        return round(total * 0.10, 2)
+        return round(total * 10, 2)
     return 0.0
 
 

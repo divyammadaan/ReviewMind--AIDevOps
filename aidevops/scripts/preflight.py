@@ -3,7 +3,7 @@
     python scripts/preflight.py
 
 It checks the real system (nothing is assumed): the container engine, every container, service health, the
-Groq keys (one real call of a few tokens), the GitHub token (read-only), telemetry and the phone app. Exit code
+model keys (one real call of a few tokens), the GitHub token (read-only), telemetry and the phone app. Exit code
 0 means ready; any FAIL means fix it first. WARN means it will work but something is worth knowing.
 """
 import os
@@ -58,15 +58,18 @@ try:
 except Exception as e:
     say("FAIL", f"storefront not reachable on :8080 ({type(e).__name__})")
 
-# 4. Groq keys: a real call --------------------------------------------------------------------------------------
+# 4. model keys: a real call --------------------------------------------------------------------------------------
 llm = get(f"{OPS}/api/llm/check", timeout=40).json()
-nkeys = len(st["llm"]["keys"])
+nkeys, others = len(st["llm"]["keys"]), [p for p in st["llm"]["providers"] if p != "groq"]
 if llm["ok"]:
-    say("PASS", f"Groq works now ({nkeys} key(s) configured; answered via the {llm['key']} key, {llm['model']})")
-    if nkeys < 2:
-        say("WARN", "only one Groq key: no fallback if it hits its daily limit")
+    say("PASS", f"model call works now (answered by {llm['provider']} {llm['model']}; {nkeys} Groq key(s)" +
+        (f", also configured: {', '.join(others)}" if others else "") + ")")
+    if nkeys + len(others) < 2:
+        say("WARN", "only one model key: no fallback if it hits its daily limit")
+    if st["llm"]["choice"] != "auto":
+        say("WARN", f"the agents are set to {st['llm']['choice']}, not automatic")
 else:
-    say("FAIL", f"Groq call failed: {llm['error']}")
+    say("FAIL", f"model call failed: {llm['error']}")
 
 # 5. GitHub ----------------------------------------------------------------------------------------------------------
 gh = get(f"{OPS}/api/github/check", timeout=30).json()

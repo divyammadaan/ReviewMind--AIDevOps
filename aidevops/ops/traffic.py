@@ -23,6 +23,11 @@ from collections import deque
 
 import httpx
 
+try:
+    from opentelemetry.instrumentation.utils import suppress_instrumentation
+except Exception:  # telemetry is optional
+    from contextlib import nullcontext as suppress_instrumentation
+
 GW = "http://gateway:8080/api"
 INVENTORY = "http://inventory:9102"
 MAX_RPS = float(os.getenv("TRAFFIC_MAX", "20"))   # hard ceiling, requests per second
@@ -90,7 +95,10 @@ class Traffic:
             method, path, body = shopper.steps.popleft()
             t0 = time.time()
             try:
-                r = self.http.request(method, GW + path, json=body)
+                # A shopper's browser is not traced, so the trace starts at the gateway and is filed as storefront
+                # traffic. Traced here, it would look like the control plane's own work.
+                with suppress_instrumentation():
+                    r = self.http.request(method, GW + path, json=body)
                 ok = r.status_code < 500          # 4xx (sold out, empty cart...) is normal shop behaviour
             except httpx.HTTPError:
                 ok = False

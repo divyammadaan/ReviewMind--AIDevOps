@@ -2,6 +2,7 @@ package com.reviewmind.aidevops;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
@@ -36,6 +37,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -64,6 +66,8 @@ public class MainActivity extends Activity {
     private JSONObject status;          // last good /m/api/status
     private JSONArray alertList;        // last good notifications
     private String statusKey = "", alertKey = "";
+    private JSONObject models;          // last good /m/api/models: the model setting and what can be chosen
+    private String modelsKey = "";
     private boolean armed = false;      // approve needs two taps
     private final Runnable disarm = () -> { armed = false; render(); };
     private boolean visible = false;
@@ -159,17 +163,19 @@ public class MainActivity extends Activity {
         busy = true;
         final String base = Prefs.base(this), token = Prefs.token(this);
         final boolean wantAlerts = screen.equals("alerts");
+        final boolean wantModels = screen.equals("services");
         io.execute(() -> {
             Api.Result s = Api.get(base, token, "/m/api/status");
             Api.Result a = wantAlerts && s.ok() ? Api.get(base, token, "/m/api/notifications") : null;
+            Api.Result m = wantModels && s.ok() ? Api.get(base, token, "/m/api/models") : null;
             ui.post(() -> {
                 busy = false;
-                onData(s, a);
+                onData(s, a, m);
             });
         });
     }
 
-    private void onData(Api.Result s, Api.Result a) {
+    private void onData(Api.Result s, Api.Result a, Api.Result m) {
         if (banner == null) return;
         if (!s.ok()) {
             banner.setText(s.problem());
@@ -189,6 +195,11 @@ public class MainActivity extends Activity {
             alertList = j == null ? null : j.optJSONArray("notifications");
             changed = true;
         }
+        if (m != null && m.ok() && !m.body.equals(modelsKey)) {
+            modelsKey = m.body;
+            models = m.json();
+            changed = true;
+        }
         if (changed) render();
     }
 
@@ -199,6 +210,7 @@ public class MainActivity extends Activity {
             ui.post(() -> {
                 Toast.makeText(this, r.ok() ? done : r.problem(), Toast.LENGTH_LONG).show();
                 statusKey = "";
+                modelsKey = "";
                 poll();
             });
         });
@@ -309,7 +321,8 @@ public class MainActivity extends Activity {
                     go.setEnabled(true);
                     if (r.ok()) {
                         Prefs.save(this, base, token);
-                        statusKey = "";
+                        statusKey = modelsKey = "";
+                        models = null;
                         screen = "services";
                         start(null);
                     } else {
@@ -341,6 +354,7 @@ public class MainActivity extends Activity {
             if (tr != null) line += "   |   Traffic " + (tr.optBoolean("enabled") ? "on" : "off");
             content.addView(text(line, 12, MUTED, false), margin(2, 0, 0, 10));
         }
+        if (models != null) content.addView(modelCard(), margin(0, 0, 0, 12));
         JSONArray list = status.optJSONArray("services");
         if (list == null) return;
         for (int i = 0; i < list.length(); i++) {
@@ -365,6 +379,61 @@ public class MainActivity extends Activity {
             });
             content.addView(card, margin(0, 0, 0, 10));
         }
+    }
+
+    // -------------------------------------------------------------------------------------------- model
+    private View modelCard() {
+        LinearLayout card = card();
+        card.addView(text("AI model for repairs", 12, MUTED, true));
+        String choice = models.optString("choice", "auto");
+        card.addView(text(modelName(choice), 15, INK, true), margin(0, 3, 0, 8));
+        Button change = button("Change model", ACCENT, false);
+        change.setOnClickListener(v -> chooseModel());
+        card.addView(change, new LinearLayout.LayoutParams(-1, dp(42)));
+        Switch sw = new Switch(this);
+        sw.setText("If it fails, use another free model");
+        sw.setTextSize(13);
+        sw.setTextColor(MUTED);
+        sw.setChecked(models.optBoolean("fallback", true));
+        sw.setOnCheckedChangeListener((b, on) -> act("/m/api/models?fallback=" + on, on ? "Fallback on" : "Fallback off"));
+        card.addView(sw, margin(0, 10, 0, 0));
+        return card;
+    }
+
+    private static String modelName(String id) {
+        if (id.equals("auto")) return "Automatic";
+        int cut = id.indexOf(':');
+        return cut < 0 ? id : id.substring(cut + 1);
+    }
+
+    private void chooseModel() {
+        final ArrayList<String> ids = new ArrayList<>();
+        final ArrayList<String> labels = new ArrayList<>();
+        ids.add("auto");
+        labels.add("Automatic");
+        JSONArray providers = models.optJSONArray("providers");
+        for (int i = 0; providers != null && i < providers.length(); i++) {
+            JSONObject p = providers.optJSONObject(i);
+            if (!p.optBoolean("configured")) continue;
+            JSONArray list = p.optJSONArray("models");
+            for (int k = 0; list != null && k < list.length(); k++) {
+                JSONObject m = list.optJSONObject(k);
+                ids.add(m.optString("id"));
+                labels.add(p.optString("label") + (p.optBoolean("free") ? "" : " (paid)") + "\n" + m.optString("model"));
+            }
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Model for repairs")
+                .setSingleChoiceItems(labels.toArray(new String[0]), ids.indexOf(models.optString("choice", "auto")), (d, which) -> {
+                    d.dismiss();
+                    act("/m/api/models?choice=" + Uri.encode(ids.get(which)), "Model: " + modelName(ids.get(which)));
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private static String money(double c) {
+        return c == 0 ? "$0" : String.format(Locale.US, c < 0.01 ? "$%.5f" : "$%.3f", c);
     }
 
     // ----------------------------------------------------------------------------------------- incident
@@ -413,7 +482,9 @@ public class MainActivity extends Activity {
             LinearLayout pc = card();
             pc.addView(text("Proposed fix", 15, INK, true));
             String how = p.optString("how", "");
-            pc.addView(text((how.isEmpty() ? "" : how + "  |  ") + p.optInt("tokens") + " tokens", 12, MUTED, false), margin(0, 2, 0, 8));
+            String spent = p.optInt("tokens") + " tokens";
+            if (p.optInt("tokens") > 0 && !p.isNull("cost")) spent += "  |  est. " + money(p.optDouble("cost"));
+            pc.addView(text((how.isEmpty() ? "" : how + "  |  ") + spent, 12, MUTED, false), margin(0, 2, 0, 8));
             JSONArray steps = p.optJSONArray("agents");
             if (steps != null) {
                 for (int i = 0; i < steps.length(); i++) {
@@ -578,12 +649,13 @@ public class MainActivity extends Activity {
             Prefs.clear(this);
             status = null;
             alertList = null;
-            statusKey = alertKey = "";
+            models = null;
+            statusKey = alertKey = modelsKey = "";
             screen = "services";
             showConnect(null);
         });
         content.addView(out, new LinearLayout.LayoutParams(-1, dp(46)));
-        content.addView(text("ReviewMind Ops 1.0", 11, MUTED, false), margin(0, 14, 0, 0));
+        content.addView(text("ReviewMind Ops 1.1", 11, MUTED, false), margin(0, 14, 0, 0));
     }
 
     // ------------------------------------------------------------------------------------------- helpers

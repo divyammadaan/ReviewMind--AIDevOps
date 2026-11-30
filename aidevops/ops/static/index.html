@@ -5,143 +5,210 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AIDevOps Control Plane</title>
 <style>
-  :root{--bg:#0b0d14;--panel:#12151f;--panel2:#171b28;--line:#242a3b;--ink:#e8ebf4;--muted:#8a93ab;
-    --ok:#22c55e;--bad:#ef4444;--warn:#f59e0b;--info:#60a5fa;--brand:#7c7cff}
+  :root{color-scheme:dark;--bg:#0e1016;--panel:#161a24;--panel2:#1d2230;--line:#252b3b;--ink:#e9ecf4;--muted:#8b93a8;
+    --ok:#34d399;--bad:#f87171;--warn:#fbbf24;--info:#60a5fa;--brand:#8b8cf8}
   *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,system-ui,Segoe UI,Roboto,sans-serif}
-  button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--panel2);color:var(--ink);padding:8px 14px;border-radius:9px;font-weight:600;font-size:13px;transition:.12s}
-  button:hover:not(:disabled){border-color:#3a4260;background:#1d2232}
-  button:disabled{opacity:.35;cursor:not-allowed}
-  button.danger{border-color:#5b2327;color:#fca5a5}button.danger:hover:not(:disabled){background:#2a1518}
-  button.primary{background:var(--brand);border-color:var(--brand);color:#0b0d14}button.primary:hover:not(:disabled){filter:brightness(1.1);background:var(--brand)}
-  a{color:var(--info);text-decoration:none}
-  .top{display:flex;align-items:center;gap:16px;padding:16px 28px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
-  .brand{font-weight:800;font-size:18px;letter-spacing:-.01em}.brand span{color:var(--muted);font-weight:500;margin-left:8px;font-size:13px}
-  .grow{flex:1}
-  .chip{font-size:12px;padding:5px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel2);color:var(--muted)}
-  .chip b{color:var(--ink)}.chip.live b{color:var(--ok)}.chip.mock b{color:var(--warn)}
-  .ghchip{cursor:pointer;font:inherit;font-size:12px;padding:5px 10px;color:var(--muted)}.ghchip:hover:not(:disabled){border-color:#3a4260}
-  a.pr{color:var(--info);text-decoration:none}a.pr.closed{color:var(--muted)}a.pr span{border-color:#25406b}
-  .wrap{display:grid;grid-template-columns:1fr 340px;gap:22px;padding:24px 28px;max-width:1500px;margin:0 auto}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,system-ui,Segoe UI,Roboto,sans-serif;font-size:14px;line-height:1.45}
+  button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--panel2);color:var(--ink);padding:7px 14px;border-radius:8px;font-weight:600;font-size:13px;transition:background .12s,border-color .12s}
+  button:hover:not(:disabled){border-color:#3b4360;background:#242a3b}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+  button.ghost{background:transparent;color:var(--muted)}button.ghost:hover:not(:disabled){color:var(--ink)}
+  button.primary{background:var(--brand);border-color:var(--brand);color:#0e1016}button.primary:hover:not(:disabled){filter:brightness(1.08);background:var(--brand)}
+  button.approve{background:#16503a;border-color:#1f6b4d;color:#d1fae5}button.approve:hover:not(:disabled){background:#1b6247}
+  button.danger{color:#fca5a5}
+  button.small{padding:3px 10px;font-size:12px}
+  a{color:var(--info);text-decoration:none}a:hover{text-decoration:underline}
+  select{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit;font-size:13px}
+
+  header{background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+  .bar,nav,main{max-width:1240px;margin:0 auto;padding-left:24px;padding-right:24px}
+  .bar{display:flex;align-items:center;gap:14px;padding-top:12px;padding-bottom:8px;flex-wrap:wrap}
+  .brand{font-weight:800;font-size:17px;letter-spacing:-.01em}.brand span{color:var(--muted);font-weight:500;margin-left:8px;font-size:13px}
+  .grow{flex:1}.dim{color:var(--muted)}
+  .modelpick{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}.modelpick select{max-width:300px}
+  nav{display:flex;gap:2px;overflow-x:auto}
+  nav button{background:none;border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--muted);padding:8px 14px 10px;white-space:nowrap}
+  nav button:hover:not(:disabled){background:none;color:var(--ink)}
+  nav button.on{color:var(--ink);border-bottom-color:var(--brand)}
+  .badge{background:var(--warn);color:#1a1300;border-radius:99px;font-size:11px;padding:0 6px;margin-left:6px}
+  main{padding-top:22px;padding-bottom:48px}.page{display:none}.page.on{display:block}
+
+  .switches{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+  .sw{display:flex;align-items:center;gap:8px;background:transparent;font-weight:500;color:var(--muted);border-radius:99px;padding:5px 12px 5px 8px}
+  .sw i{width:26px;height:15px;border-radius:99px;background:#333a4d;position:relative;flex:none}
+  .sw i::after{content:"";position:absolute;width:11px;height:11px;border-radius:50%;background:#aab1c4;top:2px;left:2px;transition:left .12s}
+  .sw.on{color:var(--ink)}.sw.on i{background:#16704f}.sw.on i::after{left:13px;background:#d1fae5}
+
+  .wrap{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:24px;align-items:start}
   @media(max-width:1000px){.wrap{grid-template-columns:1fr}}
-  .summary{display:flex;gap:12px;margin-bottom:18px;flex-wrap:wrap;align-items:center}
-  .stat{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 16px;min-width:110px}
-  .stat small{display:block;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em}.stat b{font-size:22px}
-  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
-  .svc{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:10px;position:relative;overflow:hidden}
-  .svc::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c,var(--line))}
-  .head{display:flex;align-items:center;gap:10px}.head h3{margin:0;font-size:16px}.port{color:var(--muted);font-size:12px;margin-left:auto}
-  .pill{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;padding:3px 9px;border-radius:999px;background:color-mix(in srgb,var(--c) 18%,transparent);color:var(--c)}
-  .dot{width:9px;height:9px;border-radius:50%;background:var(--c)}
-  .about{color:var(--muted);font-size:13px}
-  .detail{font-size:12px;background:#0d1019;border:1px solid var(--line);border-radius:8px;padding:9px 11px;color:#fca5a5;font-family:ui-monospace,Consolas,monospace;word-break:break-word}
-  .detail.blocked{color:#fcd34d}
-  .meta{display:flex;gap:6px;flex-wrap:wrap;font-size:11px;color:var(--muted);align-items:center}
-  .meta span{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:2px 7px}
-  .btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:auto}
+  .summary{display:flex;gap:18px;margin-bottom:14px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--muted)}
+  .summary b{color:var(--ink);font-size:18px;margin-right:5px}.summary .bad b{color:var(--bad)}
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;grid-auto-flow:dense}
+  .svc{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px;min-width:0}
+  .svc.wide{grid-column:1/-1;border-color:#6b5518}
+  .svc.broken,.svc.down{border-color:#6b2b31}
+  .head{display:flex;align-items:center;gap:9px}.head h3{margin:0;font-size:15px}
+  .pill{margin-left:auto;font-size:12px;font-weight:600;padding:2px 10px;border-radius:99px;background:color-mix(in srgb,var(--c) 15%,transparent);color:var(--c)}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--c)}
   .healthy{--c:var(--ok)}.broken,.down{--c:var(--bad)}.blocked{--c:var(--warn)}.fixing{--c:var(--info)}.restarting,.starting{--c:var(--muted)}
   .fixing .dot{animation:pulse 1s infinite}@keyframes pulse{50%{opacity:.25}}
-  details{font-size:12px}summary{cursor:pointer;color:var(--info)}
-  pre{margin:8px 0 0;background:#0d1019;border:1px solid var(--line);border-radius:8px;padding:10px;overflow:auto;max-height:220px;font-size:12px;line-height:1.5}
+  @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+  .detail{font-size:12px;border-left:2px solid var(--c);padding:1px 0 1px 10px;color:#d9dce6;overflow-wrap:anywhere}
+  .foot{display:flex;gap:8px;justify-content:space-between;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;margin-top:auto}
+  .btns{display:flex;gap:8px;flex-wrap:wrap}
+  details{font-size:12.5px}summary{cursor:pointer;color:var(--info)}
+  pre{margin:8px 0 0;background:#0f121a;border:1px solid var(--line);border-radius:8px;padding:10px 12px;overflow:auto;max-height:240px;font-size:12px;line-height:1.55}
   .add{color:#86efac}.del{color:#fca5a5}.hunk{color:var(--info)}
-  .feed{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;position:sticky;top:20px;max-height:calc(100vh - 110px);overflow:auto}
-  .feed h3{margin:0 0 12px;font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
-  .res span{font-variant-numeric:tabular-nums}
-  .spark{width:100%;height:30px;background:#0d1019;border:1px solid var(--line);border-radius:8px}
-  .spark polyline{fill:none;stroke:var(--ok);stroke-width:1.6;vector-effect:non-scaling-stroke}
-  .rstate{font-size:12px;font-weight:700;border-radius:8px;padding:6px 10px;border:1px solid var(--line);background:var(--panel2)}
-  .rstate.warn{color:var(--warn);border-color:#5a4412}.rstate.ok{color:var(--ok);border-color:#1d4a2c}
-  .rstate.bad{color:var(--bad);border-color:#5b2327}.rstate.info{color:var(--info);border-color:#25406b}.rstate.mute{color:var(--muted)}
-  .rbody{font-size:12px;color:var(--muted);margin-top:6px}.rbody b{color:var(--ink)}
-  .approve{border-color:#1d4a2c;color:#86efac}.approve:hover:not(:disabled){background:#10281a}
-  .traces{margin-top:22px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
-  .traces h3{margin:0;font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
-  .th{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}.seg{display:flex;gap:6px}
-  .seg button{padding:4px 10px;font-size:12px}.seg button.on{background:var(--brand);border-color:var(--brand);color:#0b0d14}
-  .tr{display:grid;grid-template-columns:70px minmax(0,1.3fr) minmax(0,1fr) 70px;gap:10px;padding:8px 6px;border-top:1px solid var(--line);font-size:13px;cursor:pointer;align-items:center}
-  .tr:hover{background:#151927}.tr .t{color:var(--muted);font-size:11px}.tr .dur{text-align:right;color:var(--muted)}
+  .rstate{font-size:13px;font-weight:700}
+  .rstate.warn{color:var(--warn)}.rstate.ok{color:var(--ok)}.rstate.bad{color:var(--bad)}.rstate.info{color:var(--info)}.rstate.mute{color:var(--muted)}
+  .repair{display:flex;flex-direction:column;gap:8px}
+  .rbody{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}.rbody b{color:var(--ink)}
+  .agents{margin-top:6px;font-size:12.5px;color:var(--muted)}.agents div{padding:3px 0;overflow-wrap:anywhere}.agents b{color:var(--ink)}
+  .agents .rev{color:var(--warn)}.cbar{height:6px;border-radius:99px;background:#232939;overflow:hidden;margin:2px 0 6px}.cbar i{display:block;height:100%;background:var(--info);transition:width .6s}
+
+  .feed{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;position:sticky;top:112px;max-height:calc(100vh - 134px);overflow:auto}
+  .feed h3{margin:0 0 4px;font-size:14px}
+  .ev{display:grid;grid-template-columns:58px minmax(0,1fr);gap:8px;padding:9px 0;border-top:1px solid var(--line);font-size:12.5px;cursor:pointer}
+  .ev:first-child{border-top:0}
+  .ev time{color:var(--muted);font-size:11px;padding-top:1px}.ev em{font-style:normal;font-weight:700;margin-right:6px}
+  .ev .msg{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}.ev.open .msg{display:block}
+  .ev.err em{color:var(--bad)}.ev.ok em{color:var(--ok)}.ev.warn em{color:var(--warn)}.ev.info em{color:var(--info)}
+
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}
+  .panel h3{margin:0;font-size:15px}
+  .th{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}.th .hint{color:var(--muted);font-size:12px}
+  .seg{display:flex;gap:6px}.seg button{padding:4px 11px;font-size:12px}.seg button.on{background:var(--brand);border-color:var(--brand);color:#0e1016}
+  .note{color:var(--muted);font-size:12px;margin-top:12px}
+  .empty{color:var(--muted);font-size:13px;padding:14px 0}
+  .rstats{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:18px}
+  .stat{background:var(--panel2);border-radius:10px;padding:12px 16px}
+  .stat small{display:block;color:var(--muted);font-size:12px}.stat b{font-size:24px;display:block;margin:2px 0}.stat span{font-size:12px;color:var(--muted)}
+  .tbl{overflow-x:auto}.tbl table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+  .tbl th{text-align:left;color:var(--muted);font-size:12px;font-weight:500;padding:6px 10px}
+  .tbl td{padding:10px;border-top:1px solid var(--line);vertical-align:top}.tbl .n{text-align:right;white-space:nowrap}
+  .tbl tr.row{cursor:pointer}.tbl tr.row:hover{background:#1a1f2c}.tbl tr.sub>td{background:#11141d;padding:8px 10px 12px}
+  .tbl tr.sub td td,.tbl tr.sub th{padding:5px 10px}
+  .tbl h4{margin:24px 0 6px;font-size:14px}
+  .oc{font-size:12px;font-weight:600;border-radius:99px;padding:2px 9px;white-space:nowrap;background:#242a3b;color:var(--muted)}
+  .oc.resolved{background:#12362a;color:#86efac}.oc.rolled_back,.oc.canary_failed,.oc.failed{background:#3b1d22;color:#fca5a5}
+  .oc.pending_approval{background:#3a3014;color:#fcd34d}
+  .prov{display:grid;grid-template-columns:170px minmax(0,1fr);gap:12px;padding:14px 0;border-top:1px solid var(--line);align-items:start}
+  .prov .dim{font-size:12px}.mdl{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto minmax(0,1.4fr);gap:12px;align-items:center;padding:4px 0}
+  .mdl code{font-size:12.5px;overflow-wrap:anywhere}.mdl .ok{color:var(--ok);font-size:12px}.mdl .bad{color:var(--bad);font-size:12px}
+  @media(max-width:700px){.prov,.mdl{grid-template-columns:1fr}}
+
+  .tr{display:grid;grid-template-columns:70px minmax(0,1.3fr) minmax(0,1fr) 70px;gap:10px;padding:9px 6px;border-top:1px solid var(--line);font-size:13px;cursor:pointer;align-items:center}
+  .tr:hover{background:#1a1f2c}.tr .t{color:var(--muted);font-size:11px}.tr .dur{text-align:right;color:var(--muted)}
   .tr .svcs{color:var(--muted);font-size:12px;overflow-wrap:anywhere}.tr .root{overflow-wrap:anywhere}
   .tr .bad{color:var(--bad);font-size:12px;display:block}.tr.err .root{color:#fca5a5}
-  .wf{border-top:1px solid var(--line);padding:8px 6px 12px;background:#0d1019}
+  .wf{border-top:1px solid var(--line);padding:8px 6px 12px;background:#11141d}
   .wfrow{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr) 96px;gap:10px;align-items:center;font-size:12px;padding:3px 0}
   .wfrow .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wfrow .nm i{color:var(--muted);font-style:normal}
-  .wfbar{position:relative;height:12px;background:#151927;border-radius:3px}
+  .wfbar{position:relative;height:12px;background:#1a1f2c;border-radius:3px}
   .wfbar span{position:absolute;top:0;bottom:0;border-radius:3px;background:var(--info);min-width:2px}
   .wfbar span.e{background:var(--bad)}.wfbar span.w{background:var(--warn)}.wfrow .d{color:var(--muted);text-align:right}
-  .mt{display:grid;grid-template-columns:1.2fr repeat(7,minmax(0,1fr));gap:6px;font-size:13px;padding:7px 6px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums;align-items:center}
-  .mt.head{border-top:0;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+  .mt{display:grid;grid-template-columns:1.2fr repeat(7,minmax(0,1fr));gap:6px;font-size:13px;padding:9px 6px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums;align-items:center}
+  .mt.head{border-top:0;color:var(--muted);font-size:12px}
   .mt b{color:var(--ink)}.mt .bad{color:var(--bad)}.mt .warn{color:var(--warn)}.mt .dim{color:var(--muted)}
-  .note{color:var(--muted);font-size:12px;margin-top:8px}
-  select{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:5px 8px;font:inherit;font-size:12px}
-  .lg{display:grid;grid-template-columns:70px 78px 54px minmax(0,1fr) auto;gap:10px;padding:6px;border-top:1px solid var(--line);font-size:12.5px;cursor:pointer;align-items:start}
-  .lg:hover{background:#151927}.lg .t{color:var(--muted);font-size:11px}.lg .m{overflow-wrap:anywhere;font-family:ui-monospace,Consolas,monospace;font-size:12px}
+  .lg{display:grid;grid-template-columns:70px 78px 54px minmax(0,1fr) auto;gap:10px;padding:7px 6px;border-top:1px solid var(--line);font-size:12.5px;cursor:pointer;align-items:start}
+  .lg:hover{background:#1a1f2c}.lg .t{color:var(--muted);font-size:11px}.lg .m{overflow-wrap:anywhere;font-family:ui-monospace,Consolas,monospace;font-size:12px}
   .lv{font-size:10.5px;font-weight:700;border-radius:5px;padding:2px 6px;text-align:center}
-  .lv.ERROR,.lv.FATAL{background:#3a1519;color:#fca5a5}.lv.WARN{background:#3a2f12;color:#fcd34d}.lv.INFO{background:#16233a;color:#93c5fd}.lv.DEBUG,.lv.TRACE{background:#1b2030;color:var(--muted)}
+  .lv.ERROR,.lv.FATAL{background:#3a1519;color:#fca5a5}.lv.WARN{background:#3a2f12;color:#fcd34d}.lv.INFO{background:#16233a;color:#93c5fd}.lv.DEBUG,.lv.TRACE{background:#232939;color:var(--muted)}
   .tid{font-size:11px;color:var(--info);border:1px solid #25406b;border-radius:6px;padding:1px 6px}
-  .lgx{padding:6px 6px 12px 160px;background:#0d1019;border-top:1px solid var(--line)}
-  .lgx pre{max-height:260px}.wflogs{margin-top:10px;font-size:12px}.wflogs h4{margin:8px 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+  .lgx{padding:6px 6px 12px 160px;background:#11141d;border-top:1px solid var(--line)}
+  .lgx pre{max-height:260px}.wflogs{margin-top:10px;font-size:12px}.wflogs h4{margin:8px 0 4px;font-size:12px;color:var(--muted)}
   .wflogs .l{display:grid;grid-template-columns:62px 80px 52px minmax(0,1fr);gap:8px;padding:2px 0;font-family:ui-monospace,Consolas,monospace;font-size:11.5px}
-  .empty{color:var(--muted);font-size:13px;padding:14px 6px}
-  .agents{margin-top:6px;font-size:12px;color:var(--muted)}.agents div{padding:2px 0}.agents b{color:var(--ink)}
-  .agents .rev{color:var(--warn)}.cbar{height:6px;border-radius:99px;background:#1b2030;overflow:hidden;margin:6px 0}.cbar i{display:block;height:100%;background:var(--info);transition:width .6s}
-  .phone code{background:#0d1019;border:1px solid var(--line);border-radius:6px;padding:2px 6px;overflow-wrap:anywhere}
-  .phone ol{color:var(--muted);font-size:13px;padding-left:20px;margin:8px 0}.phone li{margin:3px 0}
-  .ev{display:grid;grid-template-columns:62px minmax(0,1fr);gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}
-  .ev div{overflow-wrap:anywhere}.ev a{color:var(--info)}
-  .ev time{color:var(--muted);font-size:11px;padding-top:2px}.ev em{font-style:normal;font-weight:700;margin-right:6px}
-  .ev.err em{color:var(--bad)}.ev.ok em{color:var(--ok)}.ev.warn em{color:var(--warn)}.ev.info em{color:var(--info)}
+  .phone code{background:#11141d;border:1px solid var(--line);border-radius:6px;padding:2px 6px;overflow-wrap:anywhere}
+  .phone ol{color:var(--muted);padding-left:20px;margin:10px 0}.phone li{margin:4px 0}
 </style>
 </head>
 <body>
-<div class="top">
-  <div class="brand">ReviewMind <span>AIDevOps control plane</span></div>
-  <div class="grow"></div>
-  <div class="chip" id="mode"></div>
-  <div class="chip" id="keys"></div>
-  <div class="chip" id="cpuTotal"></div>
-  <div class="chip" id="tokens"></div>
-  <button class="chip ghchip" id="gh" onclick="toggleGh()" title="Open an incident pull request on GitHub for every fault"></button>
-  <button class="chip ghchip" id="wd" onclick="setSetting('watchdog=' + !S.watchdog)" title="Watchdog: prepare a fix automatically when a service fails (a human still approves)"></button>
-  <button class="chip ghchip" id="ag" onclick="setSetting('agentic=' + !S.agentic)" title="Agents: Triage, Fixer and Reviewer work together on every fix"></button>
-  <button class="chip ghchip" id="cn" onclick="setSetting('canary_enabled=' + !S.canary.enabled)" title="Canary: try an approved patch on a share of traffic before promoting it"></button>
-  <button class="chip ghchip" id="tf" onclick="setSetting('traffic_enabled=' + !S.traffic.enabled)" title="Traffic: simulated shoppers browse, fill carts and check out at a gentle, varying rate (variable, never more than 20 requests per second)"></button>
-  <a href="http://localhost:8080" target="_blank"><button>Open storefront ↗</button></a>
-</div>
-<div class="wrap">
-  <section>
-    <div class="summary">
-      <div class="stat"><small>Healthy</small><b id="sOk">0</b></div>
-      <div class="stat"><small>Failing</small><b id="sBad">0</b></div>
-      <div class="stat"><small>Being fixed</small><b id="sFix">0</b></div>
-      <div class="grow"></div>
-      <button class="danger" onclick="post('/api/chaos?count=2')">💥 Break 2 random</button>
-      <button onclick="post('/api/reset')">↺ Reset all</button>
+<header>
+  <div class="bar">
+    <div class="brand">ReviewMind <span>AIDevOps control plane</span></div>
+    <div class="grow"></div>
+    <label class="modelpick">Model <select id="model" onchange="setModel('choice=' + encodeURIComponent(this.value))"></select></label>
+    <a href="http://localhost:8080" target="_blank"><button class="ghost">Open storefront ↗</button></a>
+  </div>
+  <nav id="nav"></nav>
+</header>
+<main>
+  <div class="page" id="page-overview">
+    <div class="switches">
+      <button class="sw" id="wd" onclick="setSetting('watchdog=' + !S.watchdog)" title="Watchdog: prepare a fix automatically when a service fails (a human still approves)"></button>
+      <button class="sw" id="ag" onclick="setSetting('agentic=' + !S.agentic)" title="Agents: Triage, Fixer and Reviewer work together on every fix"></button>
+      <button class="sw" id="cn" onclick="setSetting('canary_enabled=' + !S.canary.enabled)" title="Canary: try an approved patch on a share of traffic before promoting it"></button>
+      <button class="sw" id="tf" onclick="setSetting('traffic_enabled=' + !S.traffic.enabled)" title="Traffic: simulated shoppers browse, fill carts and check out at a gentle, varying rate (variable, never more than 20 requests per second)"></button>
+      <button class="sw" id="fb" onclick="setModel('fallback=' + !(M && M.fallback))" title="Fallback: if the chosen model fails or hits its limit, try other free models"></button>
+      <button class="sw" id="gh" onclick="toggleGh()"></button>
     </div>
-    <div class="cards" id="cards"></div>
-    <div class="traces">
-      <div class="th"><h3>Distributed traces</h3>
-        <div class="seg" id="seg"></div><span class="hint" id="teleMeta" style="color:var(--muted);font-size:12px"></span></div>
+    <div class="wrap">
+      <section>
+        <div class="summary">
+          <span><b id="sOk">0</b>healthy</span>
+          <span id="sBadBox"><b id="sBad">0</b>failing</span>
+          <span><b id="sFix">0</b>being fixed</span>
+          <span id="tokens"></span>
+          <div class="grow"></div>
+          <button class="ghost" onclick="post('/api/chaos?count=2')">Break 2 random</button>
+          <button class="ghost" onclick="post('/api/reset')">Reset all</button>
+        </div>
+        <div class="cards" id="cards"></div>
+      </section>
+      <section class="feed"><h3>Activity</h3><div id="events"></div></section>
+    </div>
+  </div>
+
+  <div class="page" id="page-repairs">
+    <div class="panel">
+      <div class="th"><h3>Repairs: tokens and cost</h3><span class="hint" id="repMeta"></span>
+        <div class="grow"></div><button class="ghost small" onclick="clearHistory()">Clear history</button></div>
+      <div id="repairs"></div>
+      <div class="note" id="priceNote"></div>
+    </div>
+  </div>
+
+  <div class="page" id="page-models">
+    <div class="panel">
+      <div class="th"><h3>Models</h3><span class="hint">add a key to .env to switch a provider on</span>
+        <div class="grow"></div><button class="ghost small" onclick="refreshModels()">Refresh lists</button></div>
+      <div id="providers"></div>
+    </div>
+  </div>
+
+  <div class="page" id="page-traces">
+    <div class="panel">
+      <div class="th"><h3>Distributed traces</h3><div class="seg" id="seg"></div><span class="hint" id="teleMeta"></span></div>
       <div id="traces"></div>
     </div>
-    <div class="traces">
-      <div class="th"><h3>Metrics</h3><span class="hint" id="metMeta" style="color:var(--muted);font-size:12px"></span></div>
-      <div id="metrics"></div>
+  </div>
+
+  <div class="page" id="page-metrics">
+    <div class="panel">
+      <div class="th"><h3>Metrics</h3><span class="hint" id="metMeta"></span></div>
+      <div class="tbl" id="metrics"></div>
       <div class="note">Latency and error rate come from OpenTelemetry histograms exported by each service, over the last minute.
         They count <b>all</b> requests including the control plane's own health probes, so a quiet shop still shows a steady trickle.</div>
     </div>
-    <div class="traces">
+  </div>
+
+  <div class="page" id="page-logs">
+    <div class="panel">
       <div class="th"><h3>Logs</h3><div class="seg" id="logSeg"></div>
         <select id="logSvc" onchange="logSvc=this.value;lastLogSig='';loadLogs()"></select>
-        <span class="hint" id="logMeta" style="color:var(--muted);font-size:12px"></span></div>
+        <span class="hint" id="logMeta"></span></div>
       <div id="logs"></div>
     </div>
-    <div class="traces phone">
-      <div class="th"><h3>Phone app</h3><span class="hint" id="phoneMeta" style="color:var(--muted);font-size:12px"></span></div>
+  </div>
+
+  <div class="page" id="page-phone">
+    <div class="panel phone">
+      <div class="th"><h3>Phone app</h3><span class="hint" id="phoneMeta"></span></div>
       <div id="phone"></div>
     </div>
-  </section>
-  <section class="feed"><h3>Activity</h3><div id="events"></div></section>
-</div>
+  </div>
+</main>
 <script>
 const $ = id => document.getElementById(id);
 const openDiffs = new Set();
@@ -151,7 +218,9 @@ const toggleGh = () => post("/api/github?enabled=" + !ghOn);
 const linkify = s => esc(s).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
 const localTime = e => e.t ? new Date(e.t * 1000).toLocaleTimeString([], {hour12: false}) : e.ts;
 let lastSig = "";
-const esc = s => String(s).replace(/[&<>]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;"}[c]));
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const money = c => c == null ? "price not set" : c === 0 ? "$0" : "$" + (c < 0.01 ? c.toFixed(5) : c.toFixed(3));
+const secs = v => v == null ? "–" : v < 100 ? v + "s" : Math.floor(v / 60) + "m " + Math.round(v % 60) + "s";
 
 async function post(url) {
   const r = await fetch(url, {method: "POST"});
@@ -163,26 +232,26 @@ const diffHtml = d => esc(d).split("\n").map(l =>
   l.startsWith("-") && !l.startsWith("---") ? `<span class="del">${l}</span>` :
   l.startsWith("@@") ? `<span class="hunk">${l}</span>` : l).join("\n");
 
+const det = (key, title, body) => `<details data-k="${key}" ${openDiffs.has(key) ? "open" : ""}><summary>${title}</summary>${body}</details>`;
+
 function card(s) {
+  const r = s.repair || {state: "idle"};
+  const pending = r.state === "pending_approval";
   const bad = ["broken", "down"].includes(s.status);
-  const fixable = (bad || s.bug) && !s.fixing && (s.repair || {}).state !== "pending_approval";
-  const buttons = !s.breakable ? "" : `<div class="btns">
-    <button class="danger" ${s.status !== "healthy" ? "disabled" : ""} onclick="post('/api/services/${s.name}/break')">Break</button>
-    <button class="primary" ${fixable ? "" : "disabled"} onclick="post('/api/services/${s.name}/fix?mode=ai')">✨ Fix with AI</button>
-    <button ${s.status === "healthy" && !s.bug ? "disabled" : ""} onclick="post('/api/services/${s.name}/fix?mode=golden')">Restore known-good</button></div>`;
-  const fix = s.last_fix ? `<details data-k="${s.name}" ${openDiffs.has(s.name) ? "open" : ""}><summary>Last repair: ${esc(s.last_fix.how)} · ${s.last_fix.seconds}s · ${s.last_fix.tokens} tokens</summary>
-    <pre>${diffHtml(s.last_fix.diff)}</pre></details>` : "";
-  return `<div class="svc ${s.status}"><div class="head"><span class="dot"></span><h3>${s.title}</h3>
-    <span class="pill">${s.status}</span><span class="port">:${s.port}</span></div>
-    <div class="about">${s.about}</div>
-    ${s.detail ? `<div class="detail ${s.status === "blocked" ? "blocked" : ""}">${esc(s.detail)}</div>` : ""}
+  const fixable = (bad || s.bug) && !s.fixing;
+  let buttons = "";
+  if (s.breakable && !pending) {  // only the actions that make sense right now
+    buttons = s.status === "healthy" && !s.bug
+      ? `<button class="ghost small" onclick="post('/api/services/${s.name}/break')">Break</button>`
+      : (fixable ? `<button class="primary" onclick="post('/api/services/${s.name}/fix?mode=ai')">Fix with AI</button>` : "") +
+        `<button class="ghost" onclick="post('/api/services/${s.name}/fix?mode=golden')">Restore known-good</button>`;
+  }
+  return `<div class="svc ${s.status} ${pending ? "wide" : ""}"><div class="head" title="${esc(s.about)} · port ${s.port}"><span class="dot"></span><h3>${s.title}</h3>
+    <span class="pill">${s.status}</span></div>
+    ${s.detail ? `<div class="detail">${esc(s.detail)}</div>` : ""}
     ${repairPanel(s)}
-    <div class="meta res"><span id="cpu-${s.name}">CPU n/a</span><span id="mem-${s.name}">MEM n/a</span><span id="tok-${s.name}">tokens 0</span><span id="tele-${s.name}">req n/a</span></div>
-    <svg class="spark" id="spark-${s.name}" viewBox="0 0 120 30" preserveAspectRatio="none"><polyline points=""/></svg>
-    <div class="meta">${s.latency_ms != null ? `<span id="lat-${s.name}">probe ${s.latency_ms} ms</span>` : ""}
-      ${s.deps.length ? `<span>needs: ${s.deps.join(", ")}</span>` : ""}
-      ${s.pr ? `<a class="pr ${s.pr.state}" href="${s.pr.url}" target="_blank"><span class="pr">PR #${s.pr.number} · ${s.pr.state}</span></a>` : ""}</div>
-    ${fix}${buttons}</div>`;
+    <div class="foot"><span id="foot-${s.name}"></span>${s.pr ? `<a href="${s.pr.url}" target="_blank">PR #${s.pr.number} · ${s.pr.state}</a>` : ""}</div>
+    ${buttons ? `<div class="btns">${buttons}</div>` : ""}</div>`;
 }
 
 const RLABEL = {pending_approval: ["Pending approval", "warn"], approved: ["Approved: deploying and verifying", "info"],
@@ -193,7 +262,7 @@ const agoTime = t => new Date(t * 1000).toLocaleTimeString([], {hour12: false});
 
 function agentsHtml(p) {
   if (!p || !p.agents || !p.agents.length) return "";
-  return `<div class="agents">${p.agents.map(a => `<div class="${a.verdict === "revise" ? "rev" : ""}"><b>${esc(a.agent)}</b>${a.tokens ? ` · ${a.tokens} tok` : ""}${a.seconds != null ? ` · ${a.seconds}s` : ""}: ${esc(a.summary)}</div>`).join("")}</div>`;
+  return `<div class="agents">${p.agents.map(a => `<div class="${a.verdict === "revise" ? "rev" : ""}"><b>${esc(a.agent)}</b>${a.model ? ` · ${esc(a.model)}` : ""}${a.tokens ? ` · ${a.tokens} tok` : ""}${a.tokens && a.cost != null ? ` · ${money(a.cost)}` : ""}${a.seconds != null ? ` · ${a.seconds}s` : ""}: ${esc(a.summary)}</div>`).join("")}</div>`;
 }
 function canaryHtml(r) {
   const c = r.canary;
@@ -205,24 +274,30 @@ function canaryHtml(r) {
 function repairPanel(s) {
   const r = s.repair || {state: "idle"};
   const lab = RLABEL[r.state];
-  if (!lab) return "";
+  const change = s.last_fix ? `<pre>${diffHtml(s.last_fix.diff)}</pre>` : "";
+  if (!lab) return s.last_fix ? det("fix-" + s.name, "Last change: " + esc(s.last_fix.how), change) : "";
+  const p = r.proposal;
+  const who = !p ? "" : `<b>${esc(p.model || p.how)}</b>${p.tokens ? ` · ${p.tokens.toLocaleString()} tokens · est. ${money(p.cost)}` : ""}`;
+  const steps = agentsHtml(p);
   let body = "";
-  if (r.state === "pending_approval" && r.proposal) {
-    body = `<div class="rbody">Proposed by <b>${esc(r.proposal.how)}</b> · ${r.proposal.tokens} tokens. The running service has <b>not</b> been changed.</div>
-      <pre>${diffHtml(r.proposal.diff)}</pre>
-      <div class="btns" style="margin-top:8px"><button class="approve" onclick="post('/api/services/${s.name}/approve')">✓ Approve &amp; Apply</button>
-      <button class="danger" onclick="post('/api/services/${s.name}/reject')">✕ Reject</button></div>`;
-  } else if (r.state === "rolled_back" && r.rollback) {
-    body = `<div class="rbody">At ${agoTime(r.rollback.t)}: <b>${esc(r.rollback.reason)}</b><br>Restored the last known-good version
+  if (r.state === "pending_approval" && p) {
+    body = `<div class="rbody">Proposed by ${who}. The running service has <b>not</b> been changed.</div>
+      <pre>${diffHtml(p.diff)}</pre>
+      ${steps ? det("steps-" + s.name, "What the agents said", steps) : ""}
+      <div class="btns"><button class="approve" onclick="post('/api/services/${s.name}/approve')">Approve &amp; Apply</button>
+      <button class="ghost danger" onclick="post('/api/services/${s.name}/reject')">Reject</button>
+      <div class="grow"></div><button class="ghost small" onclick="post('/api/services/${s.name}/fix?mode=golden')">Restore known-good</button></div>`;
+  } else {
+    if (who) body += `<div class="rbody">${who}</div>`;
+    if (r.state === "rolled_back" && r.rollback) body += `<div class="rbody">At ${agoTime(r.rollback.t)}: <b>${esc(r.rollback.reason)}</b><br>Restored the last known-good version
       (${r.rollback.recovered ? "service healthy again" : "service still unhealthy"}). This incident is not marked resolved.</div>`;
-  } else if (r.state === "canary_failed") {
-    body = `<div class="rbody"><b>${esc(r.note)}</b><br>The patch was not promoted. The running service was not changed.</div>`;
-  } else if (r.state === "rejected") {
-    body = `<div class="rbody">The proposal was discarded. The service was not modified.</div>`;
-  } else if (r.state === "failed" && r.note) {
-    body = `<div class="rbody">${esc(r.note)}</div>`;
+    else if (r.state === "canary_failed") body += `<div class="rbody"><b>${esc(r.note)}</b><br>The patch was not promoted. The running service was not changed.</div>`;
+    else if (r.state === "rejected") body += `<div class="rbody">The proposal was discarded. The service was not modified.</div>`;
+    else if (r.state === "failed" && r.note) body += `<div class="rbody">${esc(r.note)}</div>`;
+    const more = steps + (p && p.diff ? `<pre>${diffHtml(p.diff)}</pre>` : change);
+    if (more) body += det("steps-" + s.name, "Details", more);
   }
-  return `<div><div class="rstate ${lab[1]}">${lab[0]}</div>${body}${canaryHtml(r)}${agentsHtml(r.proposal)}</div>`;
+  return `<div class="repair"><div class="rstate ${lab[1]}">${lab[0]}</div>${canaryHtml(r)}${body}</div>`;
 }
 
 // ---- distributed traces ------------------------------------------------------------------------
@@ -336,6 +411,88 @@ async function loadLogs() {
   }).join("");
 }
 
+// ---- model choice ---------------------------------------------------------------------------------
+let M = null, modelSig = "", tests = {};
+const short = id => id.split(":").slice(1).join(":");
+async function setModel(q) { await post("/api/models?" + q); document.activeElement.blur(); loadModels(); }
+async function refreshModels() { try { await fetch("/api/models/refresh", {method: "POST"}); } catch {} modelSig = ""; loadModels(); }
+async function testModel(el) {
+  const id = el.dataset.id;
+  tests[id] = {pending: true}; modelSig = ""; renderModels();
+  try { tests[id] = await (await fetch("/api/models/test?choice=" + encodeURIComponent(id), {method: "POST"})).json(); }
+  catch { tests[id] = {ok: false, error: "request failed"}; }
+  modelSig = ""; renderModels();
+}
+async function loadModels() {
+  try { M = await (await fetch("/api/models")).json(); } catch { return; }
+  renderModels();
+}
+function renderModels() {
+  if (!M) return;
+  const sig = JSON.stringify([M, tests]);
+  if (sig === modelSig) return;
+  modelSig = sig;
+  const on = M.providers.filter(p => p.configured);
+  const auto = M.auto.length ? `Automatic (${short(M.auto[0])} first)` : "Automatic (no free key set)";
+  if (document.activeElement !== $("model")) {
+    $("model").innerHTML = `<option value="auto">${esc(auto)}</option>` + on.map(p =>
+      `<optgroup label="${esc(p.label)}${p.free ? "" : " (paid)"}">${p.models.map(m => `<option value="${esc(m.id)}">${esc(m.model)}</option>`).join("")}</optgroup>`).join("");
+    $("model").value = M.choice;
+  }
+  sw("fb", "Fallback", M.fallback);
+  const price = m => !m.price ? "price not set" : m.price[0] + m.price[1] === 0 ? "free" : `$${+m.price[0].toFixed(3)} in / $${+m.price[1].toFixed(3)} out per 1M`;
+  const result = id => { const t = tests[id]; return !t ? "" : t.pending ? `<span class="dim">testing…</span>` :
+    t.ok ? `<span class="ok">works · ${t.seconds}s · ${t.tokens} tokens</span>` : `<span class="bad">${esc(t.error || t.detail || "failed")}</span>`; };
+  $("providers").innerHTML = M.providers.map(p => `<div class="prov"><div><b>${esc(p.label)}</b><div class="dim">${p.free ? "free tier" : "paid"}</div></div><div>${
+    !p.configured ? `<span class="dim">not set up (${esc(p.env)} is empty)</span>` :
+    (p.error ? `<div class="bad" style="color:var(--bad)">${esc(p.error)}</div>` : "") + p.models.map(m =>
+      `<div class="mdl"><code>${esc(m.model)}</code><span class="dim">${price(m)}</span><button class="small" data-id="${esc(m.id)}" onclick="testModel(this)">Test</button><span>${result(m.id)}</span></div>`).join("")}</div></div>`).join("");
+}
+
+// ---- repair history: tokens, cost, timings ---------------------------------------------------------
+let openRep = null, lastRepSig = "", H = null;
+const OUTCOME = {generating: "working", pending_approval: "pending approval", applying: "applying", resolved: "resolved",
+  rolled_back: "rolled back", canary_failed: "canary failed", rejected: "rejected", failed: "failed", discarded: "discarded"};
+function toggleRep(id) { openRep = openRep === id ? null : id; lastRepSig = ""; renderRepairs(); }
+async function clearHistory() {
+  if (!confirm("Delete the saved repair history? This cannot be undone.")) return;
+  await post("/api/history/clear"); loadRepairs();
+}
+async function loadRepairs() {
+  try { H = await (await fetch("/api/history?limit=15")).json(); } catch { return; }
+  renderRepairs();
+}
+function renderRepairs() {
+  if (!H) return;
+  const sig = JSON.stringify([H, openRep]);
+  if (sig === lastRepSig) return;
+  lastRepSig = sig;
+  const t = H.stats;
+  $("priceNote").textContent = H.price_note;
+  $("repMeta").textContent = t.repairs ? `${t.repairs} repair(s) recorded` : "";
+  if (!t.repairs) { $("repairs").innerHTML = `<div class="empty">No repairs yet. Break a service and press “Fix with AI”.</div>`; return; }
+  const box = (label, v, sub) => `<div class="stat"><small>${label}</small><b>${v}</b><span>${sub}</span></div>`;
+  const cost = r => !r.calls.length ? "$0" : r.unpriced ? (r.cost == null ? "price not set" : money(r.cost) + " +?") : money(r.cost);
+  const rows = H.repairs.map(r => {
+    const calls = openRep !== r.id ? "" : `<tr class="sub"><td colspan="7">
+      <div class="note" style="margin:0 10px 8px">Proposed in ${secs(r.propose_s)} · waited ${secs(r.wait_s)} for approval · recovered in ${secs(r.recover_s)}</div>${r.calls.length ? `<table><tr><th>Agent</th><th>Model</th><th class="n">Input</th><th class="n">Output</th><th class="n">Est. cost</th><th class="n">Time</th></tr>${
+      r.calls.map(c => `<tr><td>${esc(c.agent)}${c.problem ? ` <span class="oc failed">${esc(c.problem)}</span>` : ""}</td><td>${esc(c.provider)}: ${esc(c.model)}</td><td class="n">${c.in.toLocaleString()}</td><td class="n">${c.out.toLocaleString()}</td><td class="n">${money(c.cost)}</td><td class="n">${c.seconds}s</td></tr>`).join("")}</table>` : `<div class="note" style="margin:0 10px">No model was called.</div>`}
+      ${r.note ? `<div class="note" style="margin:8px 10px 0">${esc(r.note)}</div>` : ""}</td></tr>`;
+    return `<tr class="row" onclick="toggleRep('${esc(r.id)}')"><td>${agoTime(r.started)}</td><td><b>${esc(r.service)}</b></td>
+      <td>${r.source === "manual" ? "manual patch" : esc(r.model || r.choice)}</td><td><span class="oc ${r.outcome}">${OUTCOME[r.outcome] || esc(r.outcome)}</span></td>
+      <td class="n">${r.tokens.toLocaleString()}</td><td class="n">${cost(r)}</td><td class="n">${secs(r.propose_s)}</td></tr>${calls}`;
+  }).join("");
+  const models = H.models.length < 1 ? "" : `<h4>By model</h4><table><tr><th>Model</th><th class="n">Repairs</th><th class="n">Fixed / tried</th><th class="n">Avg tokens</th><th class="n">Avg time to propose</th><th class="n">Avg est. cost</th></tr>${
+    H.models.map(m => `<tr><td>${esc(m.model)}</td><td class="n">${m.repairs}</td><td class="n">${m.resolved} / ${m.tried}</td><td class="n">${m.avg_tokens == null ? "–" : Math.round(m.avg_tokens).toLocaleString()}</td><td class="n">${secs(m.avg_propose_s)}</td><td class="n">${money(m.avg_cost)}</td></tr>`).join("")}</table>`;
+  $("repairs").innerHTML = `<div class="rstats">
+    ${box("Fixed and verified", t.resolved, `${t.rolled_back + t.canary_failed} rolled back · ${t.rejected} rejected`)}
+    ${box("Fix success", t.success_pct == null ? "–" : t.success_pct + "%", "of approved patches")}
+    ${box("Time to propose", secs(t.avg_propose_s), `average · recovery ${secs(t.avg_recover_s)}`)}
+    ${box("Estimated cost", t.cost == null ? "–" : money(t.cost) + (t.unpriced ? " +?" : ""), `${t.tokens.toLocaleString()} tokens`)}</div>
+    <div class="tbl"><table><tr><th>Time</th><th>Service</th><th>Model</th><th>Result</th><th class="n">Tokens</th><th class="n">Est. cost</th><th class="n">Propose</th></tr>${rows}</table>${models}</div>
+    <div class="note">Click a row for each agent's calls and the timings. Recovery is the time from detection to a healthy service, including the wait for approval.${t.unpriced ? " “+?” means some calls used a model with no listed price." : ""}</div>`;
+}
+
 async function loadPhone() {
   let m;
   try { m = await (await fetch("/api/mobile/info")).json(); } catch { return; }
@@ -349,22 +506,13 @@ async function loadPhone() {
 }
 
 function updateMetrics(st) {
-  let fleet = 0, any = false;
   st.services.forEach(s => {
-    const set = (id, t) => { const el = $(id + "-" + s.name); if (el) el.textContent = t; };
-    set("cpu", s.cpu == null ? "CPU n/a" : `CPU ${s.cpu.toFixed(1)}%`);
-    set("mem", s.mem_mb == null ? "MEM n/a" : `MEM ${s.mem_mb.toFixed(0)} MB`);
-    set("tok", `tokens ${s.tokens.toLocaleString()}`);
-    set("tele", s.tele ? `${s.tele.requests_1m}/min · ${s.tele.error_pct}% err · p95 ${s.tele.p95_ms} ms` : "no user traffic");
-    if (s.latency_ms != null) set("lat", `probe ${s.latency_ms} ms`);
-    if (s.cpu != null) { fleet += s.cpu; any = true; }
-    const line = document.querySelector(`#spark-${s.name} polyline`);
-    if (line) {
-      const h = s.cpu_hist, top = Math.max(10, ...h), step = 120 / Math.max(1, h.length - 1);
-      line.setAttribute("points", h.map((v, i) => `${(i * step).toFixed(1)},${(28 - v / top * 26).toFixed(1)}`).join(" "));
-    }
+    const el = $("foot-" + s.name);
+    if (!el) return;
+    el.textContent = [s.latency_ms != null ? `${s.latency_ms} ms` : null, s.cpu == null ? null : `CPU ${s.cpu.toFixed(1)}%`,
+      s.mem_mb == null ? null : `${s.mem_mb.toFixed(0)} MB`, s.tele ? `${s.tele.requests_1m} req/min` : null,
+      s.tele && s.tele.error_pct > 0 ? `${s.tele.error_pct}% errors` : null].filter(Boolean).join(" · ");
   });
-  $("cpuTotal").innerHTML = any ? `Fleet CPU <b>${fleet.toFixed(1)}%</b>` : "Fleet CPU <b>n/a</b>";
 }
 const LIVE = new Set(["latency_ms", "cpu", "mem_mb", "cpu_hist", "tele"]);
 
@@ -380,26 +528,55 @@ async function refresh() {
   $("cards").innerHTML = st.services.map(card).join("");
   const n = st.services;
   $("sOk").textContent = n.filter(s => s.status === "healthy").length;
-  $("sBad").textContent = n.filter(s => ["broken", "down", "blocked"].includes(s.status)).length;
+  const failing = n.filter(s => ["broken", "down", "blocked"].includes(s.status)).length;
+  $("sBad").textContent = failing;
+  $("sBadBox").className = failing ? "bad" : "";
   $("sFix").textContent = n.filter(s => s.status === "fixing").length;
+  const waiting = n.filter(s => s.repair.state === "pending_approval").length;
+  if (waiting !== pendingCount) { pendingCount = waiting; renderNav(); }
   const l = st.llm;
-  $("mode").className = "chip " + (l.live ? "live" : "mock");
-  $("mode").innerHTML = l.live ? "Groq <b>live</b>" : "Groq <b>no key</b> · restores known-good";
-  $("keys").innerHTML = `Keys <b>${l.keys.length}</b>${l.last_used ? " · last: <b>" + l.last_used + "</b>" : ""}`;
-  $("tokens").innerHTML = `Tokens used <b>${l.tokens_used.toLocaleString()}</b>`;
+  $("tokens").innerHTML = !l.live ? "<span style='color:var(--warn)'>No model key: Fix restores the known-good version</span>" :
+    l.tokens_used ? `${l.tokens_used.toLocaleString()} tokens used` : "";
   const g = st.github; ghOn = g.enabled;
-  $("gh").className = "chip ghchip " + (g.enabled ? "live" : "mock");
-  $("gh").innerHTML = !g.configured ? "GitHub <b>not set up</b>" : g.enabled ? `GitHub <b>on</b> · ${esc(g.repo)}` : `GitHub <b>off</b> · ${esc(g.repo)}`;
-  $("gh").disabled = !g.configured;
   S = st.settings;
-  const sw = (id, label, on, extra) => { $(id).className = "chip ghchip " + (on ? "live" : "mock"); $(id).innerHTML = `${label} <b>${on ? "on" : "off"}</b>${extra || ""}`; };
-  sw("wd", "Watchdog", S.watchdog); sw("ag", "Agents", S.agentic); sw("cn", "Canary", S.canary.enabled, S.canary.enabled ? ` · ${S.canary.percent}%` : "");
-  sw("tf", "Traffic", S.traffic.enabled, S.traffic.enabled ? ` · ${S.traffic.rps}/s · ${S.traffic.sent.toLocaleString()} sent` : "");
+  sw("gh", g.configured ? "GitHub reports" : "GitHub not set up", g.enabled);
+  $("gh").title = g.configured ? `Open an incident pull request on ${g.repo} for every fault` : "Set GITHUB_TOKEN and GITHUB_REPO in .env";
+  $("gh").disabled = !g.configured;
+  sw("wd", "Watchdog", S.watchdog); sw("ag", "Agents", S.agentic);
+  sw("cn", "Canary", S.canary.enabled, S.canary.enabled ? ` ${S.canary.percent}%` : "");
+  sw("tf", "Traffic", S.traffic.enabled, S.traffic.enabled ? ` ${S.traffic.rps}/s` : "");
   updateMetrics(st);
-  $("events").innerHTML = st.events.map(e => `<div class="ev ${e.level}"><time>${localTime(e)}</time>
-    <div><em>${e.svc ? e.svc : "system"}</em>${linkify(e.msg)}</div></div>`).join("");
+  $("events").innerHTML = st.events.slice(0, 20).map(e => {
+    const key = `${e.t}|${e.svc}|${e.msg.length}`;
+    return `<div class="ev ${e.level} ${openEvents.has(key) ? "open" : ""}" data-e="${esc(key)}" title="Click to show the whole message"><time>${localTime(e)}</time>
+    <div class="msg"><em>${e.svc ? e.svc : "system"}</em>${linkify(e.msg)}</div></div>`;
+  }).join("");
 }
+
+// ---- switches, tabs and the activity feed ----------------------------------------------------------
+function sw(id, label, on, extra) {
+  $(id).className = "sw" + (on ? " on" : "");
+  $(id).setAttribute("aria-pressed", !!on);
+  $(id).innerHTML = `<i></i>${label}${extra || ""}`;
+}
+const TABS = [["overview", "Overview"], ["repairs", "Repairs"], ["models", "Models"], ["traces", "Traces"], ["metrics", "Metrics"], ["logs", "Logs"], ["phone", "Phone"]];
+const openEvents = new Set();
+let pendingCount = 0;
+function currentTab() { const h = location.hash.replace("#tab-", ""); return TABS.some(t => t[0] === h) ? h : "overview"; }
+function renderNav() {
+  const now = currentTab();
+  $("nav").innerHTML = TABS.map(([k, l]) => `<button class="${k === now ? "on" : ""}" onclick="location.hash='tab-${k}'">${l}${k === "overview" && pendingCount ? `<span class="badge" title="fixes waiting for approval">${pendingCount}</span>` : ""}</button>`).join("");
+  TABS.forEach(([k]) => $("page-" + k).classList.toggle("on", k === now));
+}
+window.addEventListener("hashchange", () => { renderNav(); window.scrollTo(0, 0); });
+$("events").addEventListener("click", e => {
+  const row = e.target.closest(".ev");
+  if (!row || e.target.closest("a")) return;
+  row.classList.toggle("open") ? openEvents.add(row.dataset.e) : openEvents.delete(row.dataset.e);
+});
+renderNav();
 renderSeg(); renderLogSeg(); refresh(); setInterval(refresh, 1500); loadTraces(); setInterval(loadTraces, 3000);
+loadModels(); setInterval(loadModels, 5000); loadRepairs(); setInterval(loadRepairs, 3000);
 loadMetrics(); setInterval(loadMetrics, 4000); loadLogs(); setInterval(loadLogs, 3000); loadPhone(); setInterval(loadPhone, 8000);
 </script>
 </body>

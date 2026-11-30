@@ -1,4 +1,4 @@
-"""Ops control plane: watches the microservices, injects faults, repairs them with Groq.
+"""Ops control plane: watches the microservices, injects faults, repairs them with an LLM of your choice.
 
 Services hot-reload from a shared volume (/runtime), so "breaking" or "fixing" a
 service is just rewriting its main.py. This process never touches Docker: CPU and
@@ -27,6 +27,8 @@ import agents  # noqa: E402
 import canary  # noqa: E402
 import fixer  # noqa: E402  (needs env loaded first)
 import github as ghmod  # noqa: E402
+import ledger  # noqa: E402
+import providers  # noqa: E402
 import signals  # noqa: E402
 import telemetry  # noqa: E402
 import traffic  # noqa: E402
@@ -58,13 +60,14 @@ settings = {
 }
 
 keys = fixer.Keys()
+history = ledger.Ledger(RUNTIME / "history.json")
 events: deque = deque(maxlen=80)
 lock = threading.Lock()
 svcs = {n: {"name": n, "title": t, "about": a, "port": p, "breakable": n != "gateway",
             "status": "starting", "detail": "", "latency_ms": None, "bug": None,
             "last_fix": None, "written_at": 0.0, "fixing": False, "raw_ok": False, "down": False,
             "incident": None, "tokens": 0, "cpu": None, "mem_mb": None, "cpu_hist": deque(maxlen=40),
-            "last_good": None, "alerted": False, "wd_tried": False,
+            "last_good": None, "alerted": False, "wd_tried": False, "detected_at": None,
             "repair": {"state": "idle", "proposal": None, "rollback": None, "note": "", "canary": None}}
         for n, (t, a, p) in META.items()}
 
@@ -93,10 +96,11 @@ def reset_runtime():
         shutil.copyfile(GOLDEN / n / "main.py", live_file(n))
         (RUNTIME / f"{n}-canary").mkdir(parents=True, exist_ok=True)  # the canary twin starts from the same code
         shutil.copyfile(GOLDEN / n / "main.py", RUNTIME / f"{n}-canary" / "main.py")
-        svcs[n].update(bug=None, last_fix=None, written_at=time.time(), repair=new_repair(),
+        svcs[n].update(bug=None, last_fix=None, written_at=time.time(), repair=new_repair(), detected_at=None,
                        last_good=(GOLDEN / n / "main.py").read_text(encoding="utf-8"))
     (RUNTIME / "logs").mkdir(parents=True, exist_ok=True)
     canary.clear_routes()
+    history.discard_open("the services were reset")
 
 
 def log_tail(n, lines=14):
@@ -186,10 +190,12 @@ def monitor():
                 s["bad_cycles"] = s.get("bad_cycles", 0) + 1 if failing else 0
                 confirmed = s["bad_cycles"] >= 2  # two checks in a row: ignore the blip while services restart together
                 if confirmed and not s["alerted"]:
-                    s["alerted"] = True
+                    s["alerted"], s["detected_at"] = True, now
                     alerts.append(n)
                 elif s["status"] == "healthy":
                     s["alerted"], s["wd_tried"] = False, False
+                    if not s["fixing"]:
+                        s["detected_at"] = None
                 if (settings["watchdog"] and keys.live and s["breakable"] and confirmed
                         and not s["fixing"] and not s["wd_tried"] and s["repair"]["state"] == "idle"):
                     s["wd_tried"], s["fixing"] = True, True
@@ -198,7 +204,7 @@ def monitor():
             notifier.notify("incident", n, f"{svcs[n]['title']} is {svcs[n]['status']}", svcs[n]["detail"][:140] or "Failing its health check.")
         for n in auto:
             log("info", "Watchdog: failure detected, preparing a fix for approval.", n)
-            threading.Thread(target=propose_ai, args=(n, False), daemon=True).start()
+            threading.Thread(target=propose_ai, args=(n, False, "watchdog"), daemon=True).start()
         time.sleep(3)
 
 
@@ -239,7 +245,8 @@ def wait_settled(n):
 def mark_healthy(n):
     """A probe just passed: show it now rather than at the next monitoring cycle."""
     with lock:
-        svcs[n].update(raw_ok=True, down=False, detail="", status="healthy", alerted=False, wd_tried=False, bad_cycles=0)
+        svcs[n].update(raw_ok=True, down=False, detail="", status="healthy", alerted=False, wd_tried=False, bad_cycles=0,
+                       detected_at=None)
 
 
 def wait_healthy(n, seconds=14):
@@ -259,6 +266,9 @@ def restore_golden(n):
     try:
         before = live_file(n).read_text(encoding="utf-8")
         good = (GOLDEN / n / "main.py").read_text(encoding="utf-8")
+        pending = s["repair"]["proposal"] if s["repair"]["state"] == "pending_approval" else None
+        if pending:
+            history.close(pending.get("record"), "discarded", "the known-good version was restored instead")
         write_live(n, good)
         clear_log(n)
         ok, _ = wait_healthy(n, VERIFY_TIMEOUT)
@@ -277,13 +287,14 @@ def restore_golden(n):
         s["fixing"] = False
 
 
-def make_proposal(n, before, new_code, how, tokens, source, symptom, t0):
-    return {"id": f"{int(time.time() * 1000):x}", "code": new_code, "base": before, "diff": diff(before, new_code),
+def make_proposal(n, before, new_code, how, tokens, source, symptom, t0, **extra):
+    return {**extra, "id": f"{int(time.time() * 1000):x}", "code": new_code, "base": before, "diff": diff(before, new_code),
             "how": how, "tokens": tokens, "source": source, "symptom": symptom,
             "created": time.time(), "seconds": round(time.time() - t0, 1)}
 
 
 def publish_proposal(n, proposal):
+    history.proposed(proposal.get("record"), proposal.get("provider", ""), proposal.get("model", ""))
     set_repair(n, "pending_approval", proposal=proposal, rollback=None, note="")
     log("info", f"Proposed fix ready ({proposal['how']}). Waiting for human approval; nothing has been applied.", n)
     notifier.notify("approval", n, f"Fix ready for {svcs[n]['title']}", f"{proposal['how']}. Review the diff and approve or reject.")
@@ -295,13 +306,22 @@ def _changed_lines(before, after):
     return sum(1 for line in diff(before, after).splitlines() if line[:1] in "+-" and line[:3] not in ("+++", "---"))
 
 
-def propose_ai(n, auto_approve=False):
+def note_fallback(n, meta):
+    if meta.get("fallback_from"):
+        why = "; ".join(meta.get("errors", []))[:160]
+        msg = f"{meta['fallback_from']} was unavailable ({why}); {meta['provider']}:{meta['model']} answered instead."
+        if not any(e["svc"] == n and e["msg"] == msg for e in list(events)[:8]):  # once, not once per agent
+            log("warn", msg, n)
+
+
+def propose_ai(n, auto_approve=False, trigger="manual", choice=None, fallback=None):
     """Generate a patch with the LLM and hold it for approval. Does NOT touch the running service.
 
     With agents on, a Triage agent first says what is probably wrong, and a Reviewer agent judges the patch
     (and can send it back once) before a human ever sees it."""
     s = svcs[n]
     t0 = time.time()
+    rec = None
     try:
         set_repair(n, "generating", proposal=None, rollback=None, note="")
         wait_settled(n)
@@ -314,10 +334,16 @@ def propose_ai(n, auto_approve=False):
         logs, hint = log_tail(n), telemetry.store.failure_hint(n)
         log("info", f"Diagnosing. Symptom: {symptom[:160]}", n)
         steps, total_tokens, triage_note = [], 0, ""
+        # One repair keeps one model setting, even if someone changes it while the agents are working.
+        choice = choice or keys.choice
+        fallback = keys.fallback if fallback is None else fallback
+        rec = history.start(n, "ai", trigger, choice, s["detected_at"])
+        llm = {"choice": choice, "fallback": fallback, "usage": rec["calls"]}
 
         if settings["agentic"]:
             try:
-                tri = agents.triage(keys, n, symptom, logs, hint, before)
+                tri = agents.triage(keys, n, symptom, logs, hint, before, **llm)
+                note_fallback(n, tri)
                 steps.append(tri)
                 total_tokens += tri["tokens"]
                 s["tokens"] += tri["tokens"]
@@ -331,11 +357,14 @@ def propose_ai(n, auto_approve=False):
         for attempt in (1, 2):
             tf = time.time()
             try:
-                new_code, meta = fixer.ask(keys, build_prompt(n, before, symptom, logs, triage_note + note, hint))
+                new_code, meta = fixer.ask(keys, build_prompt(n, before, symptom, logs, triage_note + note, hint),
+                                           agent="Fixer", **llm)
             except RuntimeError as e:
                 log("err", str(e)[:300], n)
                 set_repair(n, "failed", note=str(e)[:200])
+                history.close(rec["id"], "failed", str(e))
                 return
+            note_fallback(n, meta)
             total_tokens += meta["tokens"]
             s["tokens"] += meta["tokens"]
             try:
@@ -345,19 +374,23 @@ def propose_ai(n, auto_approve=False):
                 note = f"\nYour previous reply was not valid Python ({e.msg}). Return the full corrected file."
                 continue
             steps.append({"agent": "Fixer", "summary": f"Wrote a patch ({_changed_lines(before, new_code)} lines changed).",
-                          "tokens": meta["tokens"], "seconds": round(time.time() - tf, 1), "model": meta["model"]})
+                          "tokens": meta["tokens"], "cost": meta["cost"], "seconds": round(time.time() - tf, 1),
+                          "model": meta["model"], "provider": meta["provider"]})
             proposal = make_proposal(n, before, new_code, f"AI ({meta['model']}, {meta['key']} key)",
-                                     total_tokens, "ai", symptom, t0)
+                                     total_tokens, "ai", symptom, t0, record=rec["id"],
+                                     provider=meta["provider"], model=meta["model"])
             break
         if proposal is None:
             log("err", "The model did not return valid Python. No proposal was made.", n)
             set_repair(n, "failed", note="model returned invalid Python twice")
+            history.close(rec["id"], "failed", "model returned invalid Python twice")
             return
 
         if settings["agentic"]:
             for rnd in (1, 2):
                 try:
-                    rv = agents.review(keys, n, symptom, before, proposal["diff"])
+                    rv = agents.review(keys, n, symptom, before, proposal["diff"], **llm)
+                    note_fallback(n, rv)
                 except Exception as e:
                     log("warn", f"Reviewer agent skipped: {str(e)[:120]}", n)
                     break
@@ -372,7 +405,8 @@ def propose_ai(n, auto_approve=False):
                           + "\nYour previous patch was:\n" + proposal["diff"]
                           + "\nFix the underlying defect in general, with the smallest possible change.\n")
                 try:
-                    code2, meta2 = fixer.ask(keys, build_prompt(n, before, symptom, logs, revise, hint))
+                    code2, meta2 = fixer.ask(keys, build_prompt(n, before, symptom, logs, revise, hint),
+                                             agent="Fixer (revision)", **llm)
                     compile(code2, "main.py", "exec")
                 except (RuntimeError, SyntaxError):
                     log("warn", "Revision failed; keeping the first patch.", n)
@@ -380,14 +414,21 @@ def propose_ai(n, auto_approve=False):
                 total_tokens += meta2["tokens"]
                 s["tokens"] += meta2["tokens"]
                 steps.append({"agent": "Fixer", "summary": f"Revised the patch after review ({_changed_lines(before, code2)} lines changed).",
-                              "tokens": meta2["tokens"], "seconds": round(time.time() - tf, 1), "model": meta2["model"]})
+                              "tokens": meta2["tokens"], "cost": meta2["cost"], "seconds": round(time.time() - tf, 1),
+                              "model": meta2["model"], "provider": meta2["provider"]})
                 proposal = make_proposal(n, before, code2, f"AI ({meta2['model']}, {meta2['key']} key)",
-                                         total_tokens, "ai", symptom, t0)
+                                         total_tokens, "ai", symptom, t0, record=rec["id"],
+                                         provider=meta2["provider"], model=meta2["model"])
         proposal["tokens"], proposal["agents"], proposal["seconds"] = total_tokens, steps, round(time.time() - t0, 1)
+        proposal["cost"] = ledger.totals(rec["calls"])["cost"]
         publish_proposal(n, proposal)
         if auto_approve:
             log("warn", "Auto-approve is on (automation mode): applying without human review.", n)
             apply_proposal(n)
+    except Exception as e:
+        if rec:
+            history.close(rec["id"], "failed", f"{type(e).__name__}: {e}")
+        raise
     finally:
         s["fixing"] = False
 
@@ -457,6 +498,8 @@ def apply_proposal(n):
     t0 = time.time()
     title = s["title"]
     good = s["last_good"] or (GOLDEN / n / "main.py").read_text(encoding="utf-8")
+    rid = p.get("record")
+    history.decided(rid)
     set_repair(n, "approved")
     log("info", "Patch approved. Deploying with verification (compile + health probe).", n)
     base_patch = {k: v for k, v in p.items() if k not in ("code", "base")}
@@ -471,6 +514,7 @@ def apply_proposal(n):
             s["last_fix"] = {"how": "canary failed: not promoted", "diff": p["diff"],
                              "seconds": round(time.time() - t0, 1), "tokens": p["tokens"]}
             set_repair(n, "canary_failed", proposal=patch, rollback=None, note=why[:300], canary=cinfo)
+            history.close(rid, "canary_failed", why)
             log("err", f"Canary failed: {why[:200]}. The patch was NOT promoted; the running service is unchanged.", n)
             notifier.notify("canary", n, f"Canary failed for {title}", why[:140])
             pr_note(n, f"## Canary failed\n\n**Reason:** {why[:300]}\n\nThe patch was not promoted and the running service was not changed.")
@@ -503,6 +547,7 @@ def apply_proposal(n):
         s["last_fix"] = {"how": p["how"], "diff": p["diff"], "seconds": round(time.time() - p["created"] + p["seconds"], 1),
                          "tokens": p["tokens"]}
         set_repair(n, "resolved", proposal=patch, rollback=None, canary=cinfo)
+        history.close(rid, "resolved")
         log("ok", f"Verified and resolved: {p['how']}, {p['tokens']} tokens.", n)
         notifier.notify("resolved", n, f"{title} is healthy again", p["how"])
         if gh_state["enabled"]:
@@ -521,6 +566,7 @@ def apply_proposal(n):
                      "seconds": round(time.time() - t0, 1), "tokens": p["tokens"]}
     set_repair(n, "rolled_back", proposal=patch, canary=cinfo,
                rollback={"t": time.time(), "reason": reason[:300], "recovered": recovered})
+    history.close(rid, "rolled_back", reason)
     log("ok" if recovered else "err",
         "Rolled back; the service is healthy again. The incident is NOT marked resolved."
         if recovered else "Rollback did not recover the service. Use Restore known-good.", n)
@@ -654,6 +700,7 @@ app = FastAPI(title="AIDevOps control plane")
 @app.on_event("startup")
 def boot():
     reset_runtime()
+    providers.catalogue.refresh_in_background()
     log("info", "Control plane started. All services reset to known-good code.")
     threading.Thread(target=monitor, daemon=True).start()
     threading.Thread(target=metrics_loop, daemon=True).start()
@@ -717,6 +764,7 @@ def break_service(n: str, bug_id: str | None = None, report: bool = True):
     write_live(n, broken)
     clear_log(n)
     s["bug"], s["last_fix"], s["incident"], s["repair"] = bug["id"], None, None, new_repair()
+    s["detected_at"] = None
     s["alerted"], s["wd_tried"], s["bad_cycles"] = False, False, 0  # a new incident: alert and watchdog start fresh
     log("err", f"Fault injected: {bug['title']}.", n)
     if report and gh_state["enabled"]:
@@ -725,10 +773,14 @@ def break_service(n: str, bug_id: str | None = None, report: bool = True):
 
 
 @app.post("/api/services/{n}/fix")
-def fix_service(n: str, mode: str = "ai", auto_approve: bool = False):
+def fix_service(n: str, mode: str = "ai", auto_approve: bool = False, model: str | None = None,
+                fallback: bool | None = None):
     """mode=ai: the LLM proposes a patch and it waits for approval (auto_approve=true skips the wait, for
-    automation and tests only). mode=golden: operator-initiated restore of the original code."""
+    automation and tests only). mode=golden: operator-initiated restore of the original code.
+    model and fallback override the model setting for this one repair (used by the model comparison)."""
     s = get_svc(n)
+    if model is not None and not keys.valid(model):
+        raise HTTPException(400, f"unknown or unconfigured model: {model}")
     if s["fixing"]:
         raise HTTPException(409, "repair already running")
     if s["repair"]["state"] == "pending_approval" and mode != "golden":
@@ -736,12 +788,12 @@ def fix_service(n: str, mode: str = "ai", auto_approve: bool = False):
     if s["status"] == "healthy" and not s["bug"] and mode != "golden":
         raise HTTPException(409, "service is healthy")
     s["fixing"] = True
-    if mode == "golden" or not keys.live:
+    if mode == "golden" or not (model or keys.live):
         if mode != "golden":
-            log("warn", "No Groq key configured, restoring the known-good version instead.", n)
+            log("warn", "No model key configured, restoring the known-good version instead.", n)
         threading.Thread(target=restore_golden, args=(n,), daemon=True).start()
     else:
-        threading.Thread(target=propose_ai, args=(n, auto_approve), daemon=True).start()
+        threading.Thread(target=propose_ai, args=(n, auto_approve, "manual", model, fallback), daemon=True).start()
     return {"started": True}
 
 
@@ -760,8 +812,9 @@ def propose_manual(n: str, body: PatchBody):
     except SyntaxError as e:
         raise HTTPException(400, f"patch does not compile: {e.msg} (line {e.lineno})")
     before = live_file(n).read_text(encoding="utf-8")
+    rec = history.start(n, "manual", "manual patch", detected=s["detected_at"])
     publish_proposal(n, make_proposal(n, before, body.code, "Manual patch (operator)", 0, "manual",
-                                      s["detail"] or "", time.time()))
+                                      s["detail"] or "", time.time(), record=rec["id"]))
     return {"pending": True}
 
 
@@ -774,6 +827,7 @@ def approve(n: str):
     if s["fixing"]:
         raise HTTPException(409, "repair already running")
     if live_file(n).read_text(encoding="utf-8") != r["proposal"]["base"]:
+        history.close(r["proposal"].get("record"), "discarded", "the service changed after the patch was generated")
         set_repair(n, "idle", proposal=None)
         log("warn", "Proposal discarded: the service changed after it was generated.", n)
         raise HTTPException(409, "the service changed since this proposal was generated; request a new one")
@@ -789,6 +843,8 @@ def reject(n: str, reason: str = ""):
     if r["state"] != "pending_approval" or not r["proposal"]:
         raise HTTPException(409, "no proposal is awaiting approval")
     p = {k: v for k, v in r["proposal"].items() if k not in ("code", "base")}
+    history.decided(p.get("record"))
+    history.close(p.get("record"), "rejected", reason)
     set_repair(n, "rejected", proposal=p, note=reason[:200])
     log("warn", "Proposal rejected by the operator. The running service was not modified.", n)
     pr_note(n, "## Proposed fix rejected\n\nA human rejected the proposal; nothing was deployed.")
@@ -927,7 +983,7 @@ def review_patch(n: str, body: ReviewBody):
     """Run just the Reviewer agent on a patch against the service's current code and failing check."""
     s = get_svc(n)
     if not keys.live:
-        raise HTTPException(409, "no Groq key configured")
+        raise HTTPException(409, "no model key configured")
     before = live_file(n).read_text(encoding="utf-8")
     try:
         compile(body.code, "main.py", "exec")
@@ -1034,13 +1090,92 @@ def github_toggle(enabled: bool):
 def llm_check():
     """A real, tiny model call (a few tokens): proves the keys work right now. Used by the pre-flight check."""
     if not keys.live:
-        return {"ok": False, "error": "no Groq key configured"}
+        return {"ok": False, "error": "no model key configured"}
     try:
-        _, meta = fixer.ask(keys, "Reply with the single word OK.", system="Reply with one word.", max_tokens=120,
-                            raw=True, models=agents.CHEAP)
-        return {"ok": True, "key": meta["key"], "model": meta["model"], "tokens": meta["tokens"]}
+        return {"ok": True, **tiny_call(None, None)}
     except RuntimeError as e:
-        return {"ok": False, "error": str(e)[:200]}
+        return {"ok": False, "error": str(e)[:300]}
+
+
+def tiny_call(choice, fallback):
+    _, meta = fixer.ask(keys, "Reply with the single word OK.", system="Reply with one word.", max_tokens=120,
+                        raw=True, tier="cheap", choice=choice, fallback=fallback)
+    return {k: meta[k] for k in ("key", "provider", "model", "tokens", "cost", "seconds", "fallback_from")}
+
+
+# ------------------------------------------------------------ model choice and repair history
+
+def models_view():
+    return {"choice": keys.choice, "fallback": keys.fallback, "auto": [f"{p}:{m}" for p, m in keys.chain(choice="auto")],
+            "providers": providers.catalogue.public(), "price_note": providers.PRICE_NOTE}
+
+
+def set_model(choice, fallback):
+    if choice is not None:
+        if not keys.valid(choice):
+            raise HTTPException(400, f"unknown or unconfigured model: {choice}")
+        if choice != keys.choice:
+            keys.choice = choice
+            log("info", f"Model for the agents: {'automatic' if choice == 'auto' else choice}.")
+    if fallback is not None and fallback != keys.fallback:
+        keys.fallback = fallback
+        log("info", f"Fallback to other free models {'on' if fallback else 'off'}.")
+    return models_view()
+
+
+@app.get("/api/models")
+def get_models():
+    return models_view()
+
+
+@app.post("/api/models")
+def post_models(choice: str | None = None, fallback: bool | None = None):
+    return set_model(choice, fallback)
+
+
+@app.post("/api/models/refresh")
+def refresh_models():
+    providers.catalogue.refresh()
+    return models_view()
+
+
+@app.post("/api/models/test")
+def test_model(choice: str):
+    """One real, tiny call to exactly this model (no fallback): does it work right now?"""
+    if choice == "auto" or not keys.valid(choice):
+        raise HTTPException(400, f"unknown or unconfigured model: {choice}")
+    try:
+        return {"ok": True, **tiny_call(choice, False)}
+    except RuntimeError as e:
+        return {"ok": False, "error": str(e).removeprefix("all model calls failed: ")[:300]}
+
+
+@app.get("/api/history")
+def get_history(limit: int = 50):
+    return {**history.report(min(max(limit, 1), ledger.MAX_RECORDS)), "price_note": providers.PRICE_NOTE}
+
+
+@app.post("/api/history/clear")
+def clear_history():
+    history.clear()
+    log("info", "Repair history cleared.")
+    return {"cleared": True}
+
+
+@app.get("/m/api/models", dependencies=[Depends(mobile_auth)])
+def m_models():
+    return models_view()
+
+
+@app.post("/m/api/models", dependencies=[Depends(mobile_auth)])
+def m_set_model(choice: str | None = None, fallback: bool | None = None):
+    log("info", "Model setting changed from the phone app.")
+    return set_model(choice, fallback)
+
+
+@app.get("/m/api/history", dependencies=[Depends(mobile_auth)])
+def m_history(limit: int = 20):
+    return get_history(limit)
 
 
 @app.get("/api/github/check")

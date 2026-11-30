@@ -1,7 +1,7 @@
 # ReviewMind AIDevOps
 
 A containerised shop built from microservices that you can **break and repair from a dashboard**.
-A team of small LLM agents (Groq) triages the failure, writes a patch and reviews it, using the failing
+A team of small LLM agents (on a model you choose) triages the failure, writes a patch and reviews it, using the failing
 probe, the logs, a distributed trace and one small file. **A human approves every patch before it touches a
 running service** (from the dashboard or from a phone), a patch can be **tried on a canary first**, and a
 patch that fails verification is **rolled back automatically**. Every request is traced with OpenTelemetry.
@@ -24,7 +24,7 @@ patch that fails verification is **rolled back automatically**. Every request is
 ## Run
 
 ```bash
-cp ../.env.example ../.env        # then paste your Groq keys (see below)
+cp ../.env.example ../.env        # then paste your model keys (see below)
 docker compose up --build
 ```
 
@@ -40,15 +40,50 @@ Defaults: watchdog off, agents on, canary off (`WATCHDOG`, `AGENTIC`, `CANARY`, 
 
 ## Keys (all in `../.env`)
 
+One key is enough. Each provider with a key shows up in the model list on the dashboard and in the Android app.
+
 ```
-GROQ_API_KEY=...      primary
-GROQ_API_KEY_2=...    first fallback
-GROQ_API_KEY_3=...    second fallback
+GROQ_API_KEY=...        Groq (free tier). GROQ_API_KEY_2 and _3 are optional fallbacks
+GEMINI_API_KEY=...      Google Gemini (free tier on Flash models)
+OPENROUTER_API_KEY=...  OpenRouter (models ending in ":free")
+MISTRAL_API_KEY=...     Mistral (the account needs an active plan)
+ANTHROPIC_API_KEY=...   optional, paid (not tested)
+OPENAI_API_KEY=...      optional, paid (not tested)
 ```
 
-For each proposal the fixer tries the primary key, then fallback 1, then fallback 2; per key it tries
-`openai/gpt-oss-120b`, then `openai/gpt-oss-20b` (override with `GROQ_FIX_MODELS`). With no key set,
-"Fix with AI" falls back to restoring the known-good file, so the demo never dead-ends.
+After changing a key: `docker compose up -d --force-recreate ops`. With no key set, "Fix with AI" falls back to
+restoring the known-good file, so the demo never dead-ends.
+
+## Choosing the model
+
+- **Automatic** (default): Groq `openai/gpt-oss-120b`, then `openai/gpt-oss-20b` on each Groq key, then other free
+  providers. Triage and Reviewer try the 20b model first. `LLM_MODEL` sets a different starting choice.
+- **A chosen model** is used by all agents. Pick it in the dashboard header, in the Android app, or with
+  `POST /api/models?choice=gemini:gemini-3.5-flash-lite`.
+- **Fallback** (on by default): if the chosen model refuses, is overloaded or hits its limit, the free models are
+  tried and the activity log says which one answered. A paid provider is only used if you select one of its models.
+- The model names are read from each provider at start-up (override with `GROQ_MODELS`, `GEMINI_MODELS`, ...). A
+  listed model is not guaranteed to work with your account: use **Test** in the *Models* panel.
+- Free tiers have request and token limits, and some providers may use free-tier requests to improve their
+  products. This project only sends the code of its demo shop.
+
+## Tokens, cost and repair history
+
+The *Repairs* panel records every repair: outcome, each agent's model, input and output tokens, estimated cost,
+time to propose, approval wait and recovery time, plus totals, the success rate of approved patches and a
+per-model summary. It is saved in the shared volume (`GET /api/history`, `POST /api/history/clear`).
+
+Costs are **estimates at list price** (the table in `ops/providers.py`, dated; OpenRouter prices are read live).
+Free-tier calls are not billed. A model without a listed price shows "price not set" instead of a guess.
+
+## Model comparison
+
+```bash
+python scripts/compare_models.py --faults 3     # same faults on each model, fallback off, real calls
+```
+
+It prints fixed/tried, tokens, time and cost per model and writes `results/model_comparison.md`. A few faults show
+how those runs went, not a general ranking.
 
 ## The repair workflow
 
@@ -111,8 +146,8 @@ With **Agents** on (the default), a repair is a small pipeline of specialised ag
 | **Reviewer** | Judges the patch **before a human sees it**: does it fix the defect in general, or only special-case the example in the failing check? It can send the patch back for one revision |
 | **Verifier** | Not an LLM: the compile + health-probe check after approval, with rollback |
 
-Triage and Reviewer use the cheaper model first. The dashboard shows each agent's summary, tokens and
-time. Agents are optional: if one fails, the pipeline carries on without it. Tested with the real model
+In automatic mode Triage and Reviewer use the cheaper model first. The dashboard shows each agent's summary,
+model, tokens, cost and time. Agents are optional: if one fails, the pipeline carries on without it. Tested with the real model
 (`agents_test.py`): the Reviewer rejects the overfitted `amount <= 100` patch we once saw the Fixer write, and
 approves the correct fix. Turn agents off for a single Fixer (cheaper and faster).
 
@@ -168,8 +203,9 @@ the stock up. Off by default (`TRAFFIC=on` to start with it on). Test: `python t
 A native Android app (about 28 KB, plain Java, no libraries) in `android/`. It needs no Google push service and
 no HTTPS: it works over the same Wi-Fi as the laptop. Tested on an emulator and on a real Android phone.
 
-- **Services**: live health of every service, with the Watchdog / Agents / Canary settings.
-- **Incident**: what is wrong, the AI's diff, the agent steps and tokens used. **Approve** needs two taps within
+- **Services**: live health of every service, with the Watchdog / Agents / Canary settings, and the choice of model
+  and fallback.
+- **Incident**: what is wrong, the AI's diff, the agent steps, tokens and estimated cost. **Approve** needs two taps within
   6 seconds; **Reject** discards the proposal. Nothing is applied before approval.
 - **Alerts**: a background service checks every few seconds (3 / 5 / 10 / 30 s, set in Settings) and raises real
   Android notifications ("Cart is broken", "Fix ready for Cart"). Tapping a notification only opens the app.
@@ -185,7 +221,8 @@ Build (Android Studio's bundled JDK and the SDK are enough):
 
 Tested on an Android 15 emulator against the live stack: connect, wrong-token and unreachable-server messages, break
 a service and receive both alerts, review the diff, two-tap approve through to verified, reject, alert history.
-Not yet tested on a physical phone, and Android may pause background apps unless the battery exemption is granted.
+Version 1.1 (model choice and cost) was tested on the emulator: change the model, open a fix, approve it.
+Android may pause background apps unless the battery exemption is granted.
 
 ## Running on Podman
 
@@ -296,8 +333,8 @@ All fault injection in the tests uses `report=false`, so running them never open
 ```
 golden/<service>/main.py   known-good code (also the restore point)
 golden/gateway/            edge proxy + storefront UI
-ops/                       control plane: main.py, probes.py, bugs.py, fixer.py, agents.py, canary.py, notify.py,
-                           github.py, telemetry.py (traces), signals.py (metrics + logs), static/index.html
+ops/                       control plane: main.py, probes.py, bugs.py, fixer.py, providers.py, ledger.py, agents.py,
+                           canary.py, notify.py, github.py, telemetry.py (traces), signals.py (metrics + logs), static/index.html
 ops/static/m/              the phone app (index.html, sw.js, manifest.json, icons)
 serve.sh                   how every service container starts (shared by Docker and Podman)
 podman-up.ps1              one-command start on Podman (Windows)

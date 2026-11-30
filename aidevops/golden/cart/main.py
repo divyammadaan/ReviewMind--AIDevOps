@@ -34,7 +34,7 @@ def add(user: str, item: Item):
     if found.status_code != 200:
         raise HTTPException(404, "product not available")
     cart = CARTS.setdefault(user, {})
-    cart[item.product_id] = cart.get(item.product_id, 0) + item.qty
+    cart[item.product_id] = item.qty
     return {"ok": True}
 
 

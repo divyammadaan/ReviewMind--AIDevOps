@@ -1,4 +1,3 @@
-"""Inventory service: how many of each product are in stock."""
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
@@ -21,7 +20,7 @@ def health():
 def stock(pid: int):
     if pid not in STOCK:
         raise HTTPException(404, "unknown product")
-    return {"product_id": pid, "in_stock": STOCK[str(pid)]}
+    return {"product_id": pid, "in_stock": STOCK[pid]}
 
 
 @app.post("/reserve")
